@@ -6,6 +6,7 @@ import { qualify, type Boundaries, type Cohort } from '../semantics/regression.j
 import { adjudicate, type Annotation } from '../semantics/annotations.js';
 import type { Actor, State } from './state.js';
 import { caseById, current } from './cases.js';
+import { buildResolution } from './clarifications.js';
 import * as field from './fields.js';
 
 function version(state: State,value: unknown) {
@@ -88,11 +89,24 @@ export function checkPolicy(state: State,actor: Actor,data: field.Input) {
 }
 
 export function caseTriage(state: State,id: string) {
-    const revision = current(caseById(state.cases,id));
+    const record = caseById(state.cases,id);
+    const revision = current(record);
+    const resolution = buildResolution(record, revision);
+    const recognized = new Set<string>([
+        ...revision.reviews.map(item => item.key),
+        ...resolution.coveredKeys,
+    ]);
+    const disposition = triage(revision.analysis,revision.context,recognized);
+    for (const question of disposition.questions) {
+        const issued = [...record.questions].reverse().find(item => item.group === question.group);
+        question.issued = issued
+            ? { id: issued.id, status: issued.status, revision: issued.revision }
+            : null;
+    }
     return {
         revision:revision.number,
         policy:revision.analysis.policyVersion,
-        ...triage(revision.analysis,revision.context,revision.reviews.map(item => item.key)),
+        ...disposition,
     };
 }
 

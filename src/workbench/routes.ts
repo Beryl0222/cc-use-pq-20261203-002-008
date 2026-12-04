@@ -3,6 +3,14 @@ import { interpret } from '../semantics/interpret.js';
 import { scoreSamples } from '../semantics/sample-metrics.js';
 import { compare } from '../semantics/comparison.js';
 import { addRevision, caseById, current, handoff, openReview, review } from './cases.js';
+import {
+    listQuestionViews,
+    parseAnswerInput,
+    parseSendInput,
+    recordAnswer,
+    sendQuestion,
+    buildResolution,
+} from './clarifications.js';
 import type { Actor, Repository, State } from './state.js';
 import * as field from './fields.js';
 import { caseTriage, checkPolicy, inspectCoverage, previewBatch, reconcileAnnotations } from './analysis-routes.js';
@@ -28,6 +36,43 @@ function requireRole(actor: Actor,...roles: Actor['role'][]) {
     if (!roles.includes(actor.role)) {
         throw new Problem(403,'role','当前角色无此操作权限');
     }
+}
+
+function submitAnswer(request: Request, fromPath: boolean) {
+    const { state, actor, data, ids } = request;
+    requireRole(actor,'agent');
+    const record = caseById(state.cases,ids[0]);
+    const input = parseAnswerInput(data);
+    const revision = current(record, input.expected);
+    const questionId = fromPath
+        ? ids[1]
+        : field.id(data.questionId ?? data.question ?? data.qid ?? data.question_id,'补问编号');
+    const question = record.questions.find(item => item.id === questionId)
+        ?? absent('question_missing','找不到该补问记录');
+    const outcome = recordAnswer(question, revision, input, actor.id);
+    return { ...outcome.answer, duplicate: outcome.duplicate };
+}
+
+function listQuestions(state: State, id: string) {
+    const record = caseById(state.cases,id);
+    return { revision: current(record).number, questions: listQuestionViews(record, current(record)) };
+}
+
+function readQuestion(state: State, caseId: string, questionId: string) {
+    const record = caseById(state.cases,caseId);
+    const revision = current(record);
+    const question = record.questions.find(item => item.id === questionId)
+        ?? absent('question_missing','找不到该补问记录');
+    return listQuestionViews(record, revision).find(item => item.id === question.id) ?? question;
+}
+
+function sendQuestionRoute(request: Request) {
+    const { state, actor, data, ids } = request;
+    requireRole(actor,'agent');
+    const record = caseById(state.cases,ids[0]);
+    const input = parseSendInput(data);
+    const revision = current(record, input.expected);
+    return sendQuestion(record, revision, input, actor.id);
 }
 
 function policy(state: State, version = state.livePolicy) {
@@ -119,7 +164,7 @@ export const routes: Route[] = [
             if (own(state.cases,id)) {
                 conflict('case_exists','工单编号已使用');
             }
-            const opened = { id,revisions:[],deliveries:[] };
+            const opened = { id,revisions:[],deliveries:[],questions:[] };
             state.cases[id] = opened;
             addRevision(opened,bodyText(data),field.context(data.context),policy(state),actor.id);
             return opened;
@@ -163,7 +208,59 @@ export const routes: Route[] = [
     },
     {
         method:'GET',pattern:/^\/cases\/([^/]+)\/reviews$/,name:'read_waiting',
-        execute: ({state,ids}) => openReview(current(caseById(state.cases,ids[0]))),
+        execute: ({state,ids}) => {
+            const record = caseById(state.cases,ids[0]);
+            const revision = current(record);
+            return openReview(revision, buildResolution(record, revision).coveredKeys);
+        },
+    },
+    {
+        method:'GET',pattern:/^\/cases\/([^/]+)\/questions$/,name:'list_questions',
+        execute: ({state,ids}) => listQuestions(state,ids[0]),
+    },
+    {
+        method:'POST',pattern:/^\/cases\/([^/]+)\/questions$/,name:'send_question',
+        execute: request => sendQuestionRoute(request),
+    },
+    {
+        method:'GET',pattern:/^\/cases\/([^/]+)\/questions\/([^/]+)$/,name:'read_question',
+        execute: ({state,ids}) => readQuestion(state,ids[0],ids[1]),
+    },
+    {
+        method:'POST',pattern:/^\/cases\/([^/]+)\/questions\/([^/]+)\/answers$/,name:'answer_question',
+        execute: request => submitAnswer(request,true),
+    },
+    {
+        method:'POST',pattern:/^\/cases\/([^/]+)\/questions\/([^/]+)$/,name:'answer_question_direct',
+        execute: request => submitAnswer(request,true),
+    },
+    {
+        method:'POST',pattern:/^\/cases\/([^/]+)\/questions\/([^/]+)\/reply$/,name:'answer_question_reply',
+        execute: request => submitAnswer(request,true),
+    },
+    {
+        method:'POST',pattern:/^\/cases\/([^/]+)\/answers$/,name:'answer_question_alias',
+        execute: request => submitAnswer(request,false),
+    },
+    {
+        method:'GET',pattern:/^\/cases\/([^/]+)\/clarifications$/,name:'list_clarifications',
+        execute: ({state,ids}) => listQuestions(state,ids[0]),
+    },
+    {
+        method:'POST',pattern:/^\/cases\/([^/]+)\/clarifications$/,name:'send_clarification',
+        execute: request => sendQuestionRoute(request),
+    },
+    {
+        method:'GET',pattern:/^\/cases\/([^/]+)\/clarifications\/([^/]+)$/,name:'read_clarification',
+        execute: ({state,ids}) => readQuestion(state,ids[0],ids[1]),
+    },
+    {
+        method:'POST',pattern:/^\/cases\/([^/]+)\/clarifications\/([^/]+)\/answers$/,name:'answer_clarification',
+        execute: request => submitAnswer(request,true),
+    },
+    {
+        method:'POST',pattern:/^\/cases\/([^/]+)\/clarifications\/([^/]+)\/reply$/,name:'reply_clarification',
+        execute: request => submitAnswer(request,true),
     },
     {
         method:'GET',pattern:/^\/cases\/([^/]+)\/handoffs\/([^/]+)$/,name:'read_handoff',

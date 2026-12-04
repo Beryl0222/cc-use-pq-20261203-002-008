@@ -1,6 +1,8 @@
-import { compareStrings, sortedUnique, type Analysis, type Candidate, type Context, type Decision, type Evidence, type Topic } from '../types.js';
+import { compareStrings, sortedUnique, type Analysis, type Candidate, type ClarifyOption, type Context, type Decision, type Evidence, type Topic } from '../types.js';
+import { buildQuestionOptions } from './clarify.js';
 
 interface Question {
+    group: string;
     code: string;
     topic: Topic;
     traveler: string;
@@ -8,6 +10,9 @@ interface Question {
     decisions: string[];
     question: string;
     evidence: Evidence[];
+    options: ClarifyOption[];
+    /** 工单中已发出的同组补问（仅工作台 GET triage 时填充） */
+    issued?: { id: string; status: 'open' | 'answered'; revision: number } | null;
 }
 
 interface Disposition {
@@ -91,6 +96,7 @@ export function triage(analysis: Analysis, context: Context, resolved: Iterable<
             pair.evidence = [...combined.values()].sort((a,b) => a.start - b.start || a.end - b.end);
         } else {
             grouped.set(group,{
+                group,
                 code:message.code,
                 topic:item.topic,
                 traveler:item.traveler,
@@ -98,10 +104,14 @@ export function triage(analysis: Analysis, context: Context, resolved: Iterable<
                 decisions:[item.key],
                 question:locate(item,context) + message.question,
                 evidence,
+                options:[],
             });
         }
     }
     const questions = [...grouped.values()].sort((a,b) => compareStrings(a.decisions[0],b.decisions[0]));
+    for (const question of questions) {
+        question.options = buildQuestionOptions(question, analysis);
+    }
     const completed = analysis.decisions.some(item => recognized.has(item.key));
     return {
         phase:structural.length ? 'edit' : questions.length ? 'clarify' : actionable || completed ? 'ready' : 'empty',

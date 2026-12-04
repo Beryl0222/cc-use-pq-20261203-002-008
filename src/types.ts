@@ -72,6 +72,41 @@ export interface Notice {
     evidence?: Evidence;
 }
 
+/** 补问选项中的一条语义处置：作用于发送时某个判读键 */
+export interface ClarifyEffect {
+    /** 目标判读键，例如 window/lin/out */
+    key: string;
+    topic: Topic;
+    /** confirm=按该候选确认；dismiss=明确放弃；conditional=保留为明确条件下的备选 */
+    outcome: 'confirm' | 'dismiss' | 'conditional';
+    /** 发送时冻结的候选编号 */
+    candidateId?: string;
+    /** 该选项给出的态度（旅客简短选择可以补出原句缺失的态度） */
+    polarity?: Polarity;
+    strength?: Strength;
+    /** conditional 时写明的条件，例如“靠窗无余位时” */
+    condition?: string;
+    /** 席位词出处，即原来有争议的依据 */
+    evidence?: Evidence;
+    /** 候选的全部原文出处 */
+    citations?: Evidence[];
+    clause?: Evidence;
+    reason?: string;
+}
+
+/** 一次补问中发给旅客的一个可选回复；顺序即发送时的编号顺序 */
+export interface ClarifyOption {
+    /** 问题内稳定编号，opt-1、opt-2…… */
+    id: string;
+    /** 从 1 开始的展示序号，“第二个”按它解释 */
+    ordinal: number;
+    /** 列给旅客的短回复文案 */
+    label: string;
+    kind: 'side_choice' | 'attitude_choice' | 'reject_all' | 'conditional_choice';
+    /** 该选项对应的成套处置（可能同时解决一对互斥判读） */
+    effects: ClarifyEffect[];
+}
+
 export class Problem extends Error {
     constructor(readonly status: number, readonly code: string, message: string) {
         super(message);

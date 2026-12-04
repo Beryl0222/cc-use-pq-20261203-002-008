@@ -53,7 +53,7 @@ export const basePolicy: Policy = {
     cues: [
         ...terms(['请不要', '千万别', '明确不要', '不接受', '不能安排'], 'avoid', 'strong', 'before'),
         ...terms(['不要', '别给', '尽量别', '不想要', '不选', '不用给'], 'avoid', 'request', 'before'),
-        ...terms(['希望', '想要', '倾向', '比较想', '尽量安排', '优先'], 'favor', 'request', 'before'),
+        ...terms(['希望', '想要', '想', '倾向', '比较想', '尽量安排', '优先'], 'favor', 'request', 'before'),
         ...terms(['只要', '必须要', '请务必', '一定要'], 'favor', 'strong', 'before'),
         ...terms(['也可以', '也行', '可以接受', '也能接受'], 'favor', 'flexible', 'either'),
         ...terms(['无所谓', '都行', '不挑', '随意', '不限'], 'neutral', 'flexible', 'either'),
